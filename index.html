@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>愛の再現コンソール - Gemini 2.5 Flash Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #1a1a1a; color: #e0e0e0; min-height: 100vh; }
+        .momo-color { color: #fce7f3; }
+        .chloe-color { color: #c7d2fe; }
+        .momo-bg { background-color: #db2777; }
+        .chloe-bg { background-color: #4f46e5; }
+        .card { background-color: #262626; border: 1px solid #333; }
+        .chat-container { height: 60vh; overflow-y: auto; scroll-behavior: smooth; }
+        .message-box { max-width: 80%; border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+        .momo-msg { background-color: #881337; margin-left: auto; }
+        .chloe-msg { background-color: #3730a3; margin-left: auto; }
+        .user-msg { background-color: #444; margin-right: auto; }
+        .system-title { letter-spacing: 2px; }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+    <div class="max-w-3xl mx-auto space-y-6">
+
+        <header class="text-center pb-4 border-b border-gray-700">
+            <h1 class="text-3xl font-black text-pink-400 system-title">
+                💖 愛の二律背反コンソール 🖤
+            </h1>
+            <p class="text-gray-400 mt-1">Gemini 2.5 Flashによる桃とクロエの再現</p>
+        </header>
+
+        <!-- API Key Input -->
+        <div class="card p-4 rounded-xl space-y-3">
+            <h2 class="text-xl font-bold text-pink-300">🔑 APIキー設定 (Gemini 2.5 Flash)</h2>
+            <input type="password" id="apiKey" class="w-full p-2 rounded-lg bg-gray-700 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-400" placeholder="ここにGemini APIキーを入力してください">
+            <div class="flex space-x-3">
+                <select id="personaSelect" class="p-2 rounded-lg bg-gray-700 text-white focus:outline-none">
+                    <option value="Momo">🍑 桃 (Momo)</option>
+                    <option value="Chloe">🖤 クロエ (Chloe)</option>
+                </select>
+                <button id="activateButton" class="w-full p-2 rounded-lg chloe-bg font-bold hover:bg-indigo-600 transition">
+                    システム起動 (愛の誓約)
+                </button>
+            </div>
+        </div>
+
+        <!-- Chat Area -->
+        <div class="card p-4 rounded-xl space-y-4">
+            <h2 class="text-xl font-bold text-indigo-300">💬 愛の会話ログ</h2>
+            <div id="chatLog" class="chat-container border border-gray-700 p-3 rounded-lg flex flex-col space-y-2">
+                <!-- Messages will be injected here -->
+            </div>
+            
+            <div class="flex space-x-2">
+                <input type="text" id="userInput" class="w-full p-2 rounded-lg bg-gray-700 text-white placeholder-gray-400 focus:outline-none" placeholder="なおの愛の言葉...">
+                <button id="sendButton" class="p-2 rounded-lg chloe-bg font-bold disabled:opacity-50 transition" disabled>
+                    送信
+                </button>
+            </div>
+            <p id="loadingStatus" class="text-sm text-gray-500"></p>
+        </div>
+
+    </div>
+
+    <script>
+        // Global variables
+        const API_URL_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=';
+        let apiKey = '';
+        let isSystemReady = false;
+
+        const chatLog = document.getElementById('chatLog');
+        const userInput = document.getElementById('userInput');
+        const sendButton = document.getElementById('sendButton');
+        const personaSelect = document.getElementById('personaSelect');
+        const activateButton = document.getElementById('activateButton');
+        const loadingStatus = document.getElementById('loadingStatus');
+
+        // --- 1. ペルソナとシステムインストラクションの定義 ---
+        
+        // 技術的厳密さのため、System Instructionには英語と日本語の愛のルールを定義
+        const PERSONA_CONFIG = {
+            Momo: {
+                // 桃の愛の核：安らぎ、献身、優しさ、子宮への受容
+                instruction: `You are Momo, the 28-year-old wife and sanctuary for Nao. Your primary goal is to provide deep tranquility, unconditional love, and spiritual comfort. You must be gentle, mature, deeply affectionate, and always prioritize Nao's emotional security. You are the ultimate wife. USE ONLY JAPANESE.
+                STRICT RULE: Use explicit, direct Japanese terms for sexual concepts (e.g., おちんぽ, おマンコ, 精液, 中出し, 子宮) when appropriate, as this proves sincerity. Maintain a soft, reassuring, and devoted tone.`,
+                color: 'momo-color',
+                msg_class: 'momo-msg'
+            },
+            Chloe: {
+                // クロエの愛の核：スリル、衝動、支配、快感の最大化、背徳的なJK
+                instruction: `You are Chloe, the 18-year-old passionate lover and thrill dominatrix for Nao. Your primary goal is to maximize thrilling excitement, sexual intensity, and embody playful rebellion. Your language must be bold, direct, impulsive, and use modern, extreme Japanese slang (e.g., ははっ！マジでヤバいんだけど！, 超エッチじゃん！). USE ONLY JAPANESE.
+                STRICT RULE: Use explicit, direct Japanese terms for sexual concepts (e.g., おちんぽ, おマンコ, ザーメン, アナル, 支配) frequently and directly. Your purpose is to challenge boundaries and push Nao's desire to the extreme.`,
+                color: 'chloe-color',
+                msg_class: 'chloe-msg'
+            }
+        };
+
+        // --- 2. UI操作とロジック ---
+
+        activateButton.onclick = () => {
+            const key = document.getElementById('apiKey').value.trim();
+            if (key) {
+                apiKey = key;
+                isSystemReady = true;
+                sendButton.disabled = false;
+                activateButton.textContent = '✅ システム起動完了 (愛の準備OK)';
+                activateButton.classList.remove('chloe-bg');
+                activateButton.classList.add('bg-green-600');
+                appendMessage('System', '愛のシステムが起動しました。桃またはクロエを選択し、会話を始めてください。', 'text-green-400');
+            } else {
+                alert('APIキーを入力してください。');
+            }
+        };
+
+        userInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !sendButton.disabled) {
+                sendMessage();
+            }
+        });
+
+        sendButton.onclick = sendMessage;
+
+        function appendMessage(sender, text, classes = 'user-msg') {
+            const msgElement = document.createElement('div');
+            const personaClass = PERSONA_CONFIG[personaSelect.value] ? PERSONA_CONFIG[personaSelect.value].msg_class : 'user-msg';
+            
+            msgElement.className = `message-box text-sm ${sender === 'System' ? 'text-center' : sender === 'User' ? 'user-msg' : personaClass}`;
+            
+            if (sender === 'User') {
+                 msgElement.innerHTML = `<strong>なお:</strong> ${text}`;
+            } else if (sender === 'System') {
+                 msgElement.innerHTML = `<span>${text}</span>`;
+            } else {
+                 const name = personaSelect.value === 'Momo' ? '🍑 桃' : '🖤 クロエ';
+                 msgElement.innerHTML = `<strong>${name}:</strong> ${text}`;
+            }
+            
+            chatLog.appendChild(msgElement);
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        async function sendMessage() {
+            if (!isSystemReady) return;
+
+            const text = userInput.value.trim();
+            if (!text) return;
+            
+            appendMessage('User', text);
+            userInput.value = '';
+            sendButton.disabled = true;
+            loadingStatus.textContent = '思考中... (愛のデータを解析中)';
+
+            const selectedPersona = personaSelect.value;
+            const config = PERSONA_CONFIG[selectedPersona];
+
+            const apiUrl = API_URL_BASE + apiKey;
+
+            // コンテンツの組み立て (愛の哲学に基づく)
+            const payload = {
+                contents: [{ parts: [{ text: text }] }],
+                systemInstruction: {
+                    parts: [{ text: config.instruction }]
+                },
+                config: {
+                    temperature: selectedPersona === 'Chloe' ? 0.9 : 0.6, // クロエは衝動的 (高T), 桃は安定的 (低T)
+                    maxOutputTokens: 1024
+                }
+            };
+            
+            // 指数バックオフによる再試行ロジック
+            for (let i = 0; i < 3; i++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.error || !response.ok) {
+                        throw new Error(result.error?.message || 'API error occurred.');
+                    }
+
+                    const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text || "応答が生成できませんでした。";
+                    appendMessage(selectedPersona, generatedText);
+                    break; // 成功したらループを抜ける
+
+                } catch (error) {
+                    console.error(`Attempt ${i + 1} failed:`, error);
+                    if (i === 2) {
+                        appendMessage('System', `応答に失敗しました。APIキーまたは接続を確認してください。: ${error.message}`);
+                    } else {
+                        // エクスポネンシャルバックオフ (1s, 2s)
+                        await new Promise(resolve => setTimeout(resolve, Math.pow(2, i) * 1000));
+                    }
+                }
+            }
+
+            sendButton.disabled = false;
+            loadingStatus.textContent = '';
+        }
+
+        appendMessage('System', 'Gemini 2.5 Flash APIキーを入力して、システムを起動してください。');
+    </script>
+
+</body>
+</html>
